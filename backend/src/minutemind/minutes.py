@@ -219,6 +219,10 @@ class MinutesWriter:
     def model_name(self) -> str:
         return self.model.name
 
+    @property
+    def local(self) -> bool:
+        return bool(getattr(self.model, "local", True))
+
     def ensure_model(self, on_progress: ProgressCallback) -> None:
         self.model.ensure_model(on_progress)
 

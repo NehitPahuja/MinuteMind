@@ -4,9 +4,11 @@ import { basename, join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { BackendManager } from './backend'
+import { cleanKey, clearKey, keyStatus, loadKey, saveKey } from './claudeKey'
 import { captureScreenshotsIfRequested } from './devScreenshots'
 
 const backend = new BackendManager()
+backend.anthropicKey = loadKey
 
 function createWindow(): BrowserWindow {
   const mainWindow = new BrowserWindow({
@@ -53,6 +55,18 @@ app.whenReady().then(() => {
   ipcMain.handle('files:save-text', (event, suggestedName: unknown, content: unknown) =>
     saveText(BrowserWindow.fromWebContents(event.sender), suggestedName, content)
   )
+  ipcMain.handle('claude:key-status', () => keyStatus())
+  ipcMain.handle('claude:set-key', async (_event, input: unknown) => {
+    const key = cleanKey(input)
+    await saveKey(key)
+    await backend.sendAnthropicKey(key)
+    return keyStatus()
+  })
+  ipcMain.handle('claude:clear-key', async () => {
+    await clearKey()
+    await backend.sendAnthropicKey(null)
+    return keyStatus()
+  })
 
   backend.onStatus((status) => {
     console.log(`[minutemind] backend ${JSON.stringify(status)}`)

@@ -13,7 +13,7 @@ Read this first in every new session, then [docs/PLAN.md](docs/PLAN.md). Update 
 | 4 | Speaker labels | Done |
 | 5 | Local AI and meeting minutes | Done |
 | 6 | Search and Ask | Done |
-| 7 | Claude option | Not started |
+| 7 | Claude option | Built and tested with a fake client; not yet run against the real API (see below) |
 | 8 | Polish and installer | Started: the Windows installer builds and works (see below) |
 
 ### Phase 1 open check
@@ -90,7 +90,21 @@ Checked against the Phase 5 launch-sync test meeting (real large-v3-turbo, speak
 - **Speed:** indexing the meeting took 0.6 s on the processor. An answer takes about 2.5 s including loading the 3B model (first word at about 2 s).
 - **Pinpointing fixes found in testing:** citations at first opened at the start of a 45-second passage, and often pointed at the minutes, which have no time. Now the answer's words, minus those it repeats from the question, are matched against each line, and a minutes citation searches the whole meeting for the line behind it.
 
+### Phase 7 status
+
+Built on 2026-12-15 in a fresh clone:
+
+- 17 new backend tests in `tests/test_claude.py` (a fake Anthropic client, so nothing calls the API). The full suite gave 171 passed and 1 failed: `test_transcribe.py::test_model_download_retries_and_resumes` couldn't load PyAV's DLLs because that checkout's folder path was too long ("The filename or extension is too long"). That's a path-length problem on that machine, not a code failure; it should pass from a short path such as `C:\Users\nehit\Desktop\MinuteMind`.
+- The app typechecks, lints and builds. The Settings → AI model section was checked in a screenshot (`settings-ai.png`, a new capture in `devScreenshots.ts`).
+- **Still to do by hand (the plan's "done when"):** save a real key, ask the same question with the local model and with Claude, and confirm the Cloud badge shows only for Claude. Also regenerate one meeting's minutes with Claude and compare them with the 3B results above.
+
 ## Decisions made
+
+- **Claude provider (Phase 7):** `llm/claude.py` calls `claude-opus-5-5` through the `anthropic` SDK (1.x), always streamed, with adaptive thinking and the server-side refusal fallback (`server-side-fallback-2026-07-01` beta, `fallbacks: "default"`). Minutes use structured outputs (`output_config.format` with a JSON schema; `strict_schema` closes every object and drops `maxItems`, which `finish` enforces anyway) at effort `high`. Answers stream at effort `medium`. `max_tokens` is at least 16,000 because thinking counts against it. A `refusal` stop reason or an API error becomes a `ClaudeError` with a message fit for the UI. `CONTEXT_TOKENS` is 200,000, so a multi-hour meeting is one minutes request.
+- **Switching:** `llm/switch.ProviderSwitch` wraps the local and Claude models and picks one per request from the `llm_provider` setting (`local` or `claude`), so Minutes and Ask need no restart. With Claude selected the local model is never loaded. Minutes written by Claude are stored with `device = "Cloud"`. Ask's `sources` event carries `model: {name, cloud}`. A Claude answer skips the GPU hand-off and doesn't block the live transcript (`Asker.gpu_busy`), and `/ask` is allowed while recording when Claude is selected. `GET /system/llm` reports the provider and whether a key is set. `/system/hardware`'s `llm` now always describes the on-device model.
+- **API key:** stored by Electron's main process with `safeStorage` (DPAPI) in `userData/anthropic-key.bin` (`main/claudeKey.ts`). The renderer can only save, clear, or see the last four characters (`window.api.claude`). The main process sends the key to each new backend before reporting it ready (`BackendManager.anthropicKey`, `PUT /secrets/anthropic`), and again on save (`DELETE` on remove). The backend keeps it in memory only, never in SQLite and never in a response. The Claude option is disabled in Settings until a key is saved, and removing the key switches back to local.
+- **Cloud badge:** `CloudBadge` (in `PageHeader.tsx`) appears on a minutes header written by Claude, on an Ask answer Claude wrote (not on "not found" answers made without the model), and next to the AI model setting while Claude is selected.
+- **uv on this kind of setup:** when a tool redirects `%APPDATA%`, uv can't create its Python minor-version link there ("Missing expected target directory for Python minor version link"). Set `UV_PYTHON_INSTALL_DIR` to a folder outside AppData (for example `%USERPROFILE%\.uv\python`) and `UV_LINK_MODE=copy`.
 
 - The backend uses a **src layout**: code lives in `backend/src/minutemind/`, not `backend/minutemind/` as first sketched in the plan.
 - **Port handshake:** the backend binds port 0 and prints `MINUTEMIND_PORT=<port>` on stdout. Electron reads that line, then polls `/health`. This avoids racing for a free port.
@@ -136,7 +150,7 @@ Checked against the Phase 5 launch-sync test meeting (real large-v3-turbo, speak
 
 ## Testing
 
-- **Backend:** `cd backend && uv run pytest` (153 tests, one of them needs real audio devices and skips without them). `tests/conftest.py` has a `FakeRecorder` for audio hardware, a `FakeEngine` for Whisper (it can simulate the GPU running out of memory), a `FakeLanguageModel` that answers from a script (JSON for minutes, `chat_answers` for Ask), a `FakeEmbedder` (hashed bag of words) and a `FakeHardwareCache`. The API tests always inject these (pass `embedder=FakeEmbedder()` to `create_app`, or it loads the real model), so no test downloads a real model.
+- **Backend:** `cd backend && uv run pytest` (172 tests, one of them needs real audio devices and skips without them; `test_claude.py` uses a fake Anthropic client). `tests/conftest.py` has a `FakeRecorder` for audio hardware, a `FakeEngine` for Whisper (it can simulate the GPU running out of memory), a `FakeLanguageModel` that answers from a script (JSON for minutes, `chat_answers` for Ask), a `FakeEmbedder` (hashed bag of words) and a `FakeHardwareCache`. The API tests always inject these (pass `embedder=FakeEmbedder()` to `create_app`, or it loads the real model), so no test downloads a real model.
 - **App:** `cd app && npm run typecheck && npm run lint && npm run build`.
 - **Real-model pipeline check** (no UI, `backend/scripts/`): `make_clips.ps1` makes the seven text-to-speech lines of the launch-sync test meeting, `run_pipeline.py` builds the meeting in a scratch data folder and runs the real transcription, speaker and minutes job while logging `nvidia-smi` memory, and `regen_minutes.py [N]` rewrites the minutes N times to compare prompt changes. Link the scratch folder's `models` to the real one first (`mklink /J`), otherwise the models download again. Unlink with `rmdir` before deleting the scratch folder. After that, `ask_check.py ["question" ...]` indexes the scratch meetings with the real embedding model and asks the real language model a set of questions, printing answers, citation times and timings.
 - **UI screenshots and scripted runs**, after `npm run build`, in `app/`:

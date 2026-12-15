@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { AskEvent, AskSource, Meeting } from '@shared/models'
-import { PageHeader } from '../components/PageHeader'
+import type { AskEvent, AskSource, LlmReport, Meeting } from '@shared/models'
+import { CloudBadge, PageHeader } from '../components/PageHeader'
 import { useBackend, useRecording } from '../lib/contexts'
 import { formatClock, formatWhen } from '../lib/format'
 
@@ -16,6 +16,10 @@ const STATUS_TEXT: Record<string, string> = {
   waiting: 'Waiting for a transcription to finish…',
   loading: 'Loading the AI model… The first answer after installing can take a few minutes.',
   answering: 'Answering…'
+}
+
+const CLOUD_STATUS_TEXT: Record<string, string> = {
+  loading: 'Sending the passages to Claude…'
 }
 
 interface SearchStatus {
@@ -36,6 +40,9 @@ interface Exchange {
   notFound: boolean
   done: boolean
   error: string | null
+  /** The model answering, once the backend says which. */
+  model: string | null
+  cloud: boolean
 }
 
 interface AskPageProps {
@@ -51,11 +58,13 @@ export function AskPage({ onOpen }: AskPageProps): React.JSX.Element {
   const [question, setQuestion] = useState('')
   const [exchanges, setExchanges] = useState<Exchange[]>([])
   const [indexing, setIndexing] = useState<SearchStatus | null>(null)
+  const [llm, setLlm] = useState<LlmReport | null>(null)
   const abort = useRef<AbortController | null>(null)
   const nextId = useRef(1)
 
   const busy = exchanges.some((e) => !e.done)
-  const recordingNow = recording.state !== 'idle'
+  // The local model needs the GPU the live transcript is using; Claude doesn't.
+  const recordingNow = recording.state !== 'idle' && !llm?.cloud
 
   useEffect(() => {
     if (!client) return
@@ -69,6 +78,12 @@ export function AskPage({ onOpen }: AskPageProps): React.JSX.Element {
     client.get<SearchStatus>('/search/status').then(
       (s) => {
         if (active) setIndexing(s)
+      },
+      () => undefined
+    )
+    client.get<LlmReport>('/system/llm').then(
+      (r) => {
+        if (active) setLlm(r)
       },
       () => undefined
     )
@@ -100,7 +115,9 @@ export function AskPage({ onOpen }: AskPageProps): React.JSX.Element {
         cited: [],
         notFound: false,
         done: false,
-        error: null
+        error: null,
+        model: null,
+        cloud: false
       },
       ...list
     ])
@@ -112,7 +129,12 @@ export function AskPage({ onOpen }: AskPageProps): React.JSX.Element {
         '/ask',
         { question: q, meeting_id: scope === 'all' ? null : Number(scope) },
         (event) => {
-          if (event.type === 'sources') update(id, () => ({ sources: event.sources }))
+          if (event.type === 'sources')
+            update(id, () => ({
+              sources: event.sources,
+              model: event.model?.name ?? null,
+              cloud: event.model?.cloud ?? false
+            }))
           else if (event.type === 'status') update(id, () => ({ status: event.state }))
           else if (event.type === 'token') update(id, (e) => ({ text: e.text + event.text }))
           else if (event.type === 'done')
@@ -274,7 +296,11 @@ function ExchangeView({
 
   return (
     <li>
-      <p className="eyebrow mb-2">{e.scope}</p>
+      <p className="eyebrow mb-2 flex items-center gap-2">
+        {e.scope}
+        {/* With no passages found, nothing was sent to Claude. */}
+        {e.cloud && e.sources.length > 0 && <CloudBadge model={e.model} />}
+      </p>
       <h2 className="display text-2xl text-paper-50">{e.question}</h2>
 
       <div className="mt-4" aria-live="polite">
@@ -305,7 +331,9 @@ function ExchangeView({
         )}
         {e.status && (
           <p className="mt-3 font-mono text-[11px] uppercase tracking-wider text-paper-500">
-            {STATUS_TEXT[e.status] ?? e.status}
+            {(e.cloud ? CLOUD_STATUS_TEXT[e.status] : undefined) ??
+              STATUS_TEXT[e.status] ??
+              e.status}
           </p>
         )}
       </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Meeting, MinutesContent, MinutesReport } from '@shared/models'
 import { useBackend, useTranscriptionJobs } from '../lib/contexts'
 import { formatClock } from '../lib/format'
+import { CloudBadge } from './PageHeader'
 
 interface MinutesViewProps {
   meeting: Meeting
@@ -79,8 +80,16 @@ export function MinutesView({ meeting, onSeek, onRequested }: MinutesViewProps):
       <div className="flex items-baseline justify-between gap-4">
         <p className="eyebrow">Minutes</p>
         {minutes && report && (
-          <p className="font-mono text-[10px] uppercase tracking-wider text-paper-700">
-            {report.model} · {report.device}
+          <p className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-paper-700">
+            {report.device === 'Cloud' ? (
+              <>
+                {report.model} <CloudBadge model={report.model} />
+              </>
+            ) : (
+              <>
+                {report.model} · {report.device}
+              </>
+            )}
           </p>
         )}
       </div>

@@ -54,6 +54,12 @@ export async function captureScreenshotsIfRequested(
     await clickSidebar(win, page.button)
     await shoot(page.file)
   }
+  // The end of Settings (AI model and the Anthropic key), below the fold.
+  await run(
+    win,
+    `for (const el of [document.scrollingElement, ...document.querySelectorAll('main, main *')]) el?.scrollTo?.(0, 1e6); true`
+  )
+  await shoot('settings-ai.png')
 
   const transcriptWait = Number(process.env['MINUTEMIND_SCREENSHOT_TRANSCRIPT'] ?? 0)
   if (transcriptWait > 0) {

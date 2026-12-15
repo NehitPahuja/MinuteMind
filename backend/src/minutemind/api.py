@@ -44,6 +44,7 @@ from minutemind import (
     store,
 )
 from minutemind.llm.base import LanguageModel
+from minutemind.llm.switch import ProviderSwitch
 from minutemind.capture import list_devices
 from minutemind.session import RecordingError, RecordingSession
 from minutemind.live import LiveEngine, LiveTranscriber, LiveWhisper
@@ -77,6 +78,11 @@ class SettingsUpdate(BaseModel):
     live_transcript: bool | None = None
     speaker_labels: bool | None = None
     auto_minutes: bool | None = None
+    llm_provider: Literal["local", "claude"] | None = None
+
+
+class ApiKey(BaseModel):
+    key: str = Field(min_length=1, max_length=500)
 
 
 class RenameSpeaker(BaseModel):
@@ -134,7 +140,10 @@ def create_app(
     detector: diarize.Detector | None = None,
     language_model: LanguageModel | None = None,
     embedder: index.Embedder | Literal["default"] | None = DEFAULT_EMBEDDER,
+    cloud_model: LanguageModel | None = None,
 ) -> FastAPI:
+    """`language_model` is the local model and `cloud_model` the Claude one
+    (both made here when omitted); the `llm_provider` setting picks between them."""
     if not token:
         raise ValueError("A non-empty session token is required")
 
@@ -160,9 +169,22 @@ def create_app(
         if language_model is None:
             from minutemind.llm.llamacpp import LlamaCppModel
 
-            llm: LanguageModel = LlamaCppModel(manager)
+            local_llm: LanguageModel = LlamaCppModel(manager)
         else:
-            llm = language_model
+            local_llm = language_model
+        # The Anthropic key is held in memory only; Electron sends it after launch.
+        app.state.secrets = {}
+        if cloud_model is None:
+            from minutemind.llm.claude import ClaudeModel
+
+            cloud_model_ = ClaudeModel(lambda: app.state.secrets.get("anthropic"))
+        else:
+            cloud_model_ = cloud_model
+        llm = ProviderSwitch(
+            local_llm,
+            cloud_model_,
+            lambda: str(app.state.db.get_settings()["llm_provider"]),
+        )
         app.state.llm = llm
         app.state.transcriber = TranscriptionQueue(
             app.state.db,
@@ -200,7 +222,7 @@ def create_app(
         app.state.live = LiveTranscriber(
             live_engine or LiveWhisper(manager),
             current_profile,
-            gpu_free=lambda: not app.state.transcriber.busy() and not app.state.asker.busy(),
+            gpu_free=lambda: not app.state.transcriber.busy() and not app.state.asker.gpu_busy(),
             **live_kwargs,
         )
 
@@ -468,7 +490,8 @@ def create_app(
         """Stream an answer as newline-delimited JSON events (see qa.Asker.ask)."""
         if body.meeting_id is not None:
             get_meeting_or_404(body.meeting_id)
-        if get_session().status()["state"] != "idle":
+        # The local model would fight the live transcript for the GPU; Claude doesn't.
+        if app.state.llm.local and get_session().status()["state"] != "idle":
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
                 "Ask is available once the recording stops, while the live transcript uses the GPU",
@@ -489,12 +512,40 @@ def create_app(
                 "name": models.TRANSCRIBE_MODEL,
                 "downloaded": models.is_downloaded(models.TRANSCRIBE_MODEL),
             },
+            # The on-device model, whichever provider is selected.
             "llm": {
-                "name": app.state.llm.name,
-                "local": app.state.llm.local,
-                "downloaded": _llm_downloaded(app.state.llm),
+                "name": app.state.llm.local_model.name,
+                "local": app.state.llm.local_model.local,
+                "downloaded": _llm_downloaded(app.state.llm.local_model),
             },
         }
+
+    @app.get("/system/llm")
+    def system_llm() -> dict:
+        """Which AI writes minutes and answers, and whether Claude can be used."""
+        active = app.state.llm.active
+        return {
+            "provider": app.state.llm.provider,
+            "name": active.name,
+            "cloud": not active.local,
+            "claude": {
+                "model": app.state.llm.cloud_model.name,
+                "key_set": bool(app.state.secrets.get("anthropic")),
+            },
+        }
+
+    # Only Electron's main process calls these: it keeps the key in safeStorage
+    # and sends it after every launch. The key is never stored or returned here.
+    @app.put("/secrets/anthropic", status_code=status.HTTP_204_NO_CONTENT)
+    def set_anthropic_key(body: ApiKey) -> None:
+        key = body.key.strip()
+        if not key:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The key is empty")
+        app.state.secrets["anthropic"] = key
+
+    @app.delete("/secrets/anthropic", status_code=status.HTTP_204_NO_CONTENT)
+    def clear_anthropic_key() -> None:
+        app.state.secrets.pop("anthropic", None)
 
     @app.get("/settings")
     def get_settings() -> dict:

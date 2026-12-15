@@ -236,6 +236,7 @@ def test_auto_transcribe_can_be_turned_off(client: TestClient) -> None:
         "live_transcript": True,
         "speaker_labels": True,
         "auto_minutes": True,
+        "llm_provider": "local",
     }
     meeting_id = _record(client)
     assert client.app.state.transcriber.wait_idle()
@@ -264,6 +265,7 @@ def test_settings_validation(client: TestClient) -> None:
         "live_transcript": True,
         "speaker_labels": True,
         "auto_minutes": True,
+        "llm_provider": "local",
     }
     assert client.patch("/settings", json={"processing": "gpu"}, headers=AUTH).json()[
         "processing"

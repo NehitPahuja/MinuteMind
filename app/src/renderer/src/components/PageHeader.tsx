@@ -18,6 +18,18 @@ export function PageHeader({ eyebrow, title, lede, aside }: PageHeaderProps): Re
   )
 }
 
+/** Marks text written by Claude, off this PC. Shown only for the cloud model. */
+export function CloudBadge({ model }: { model?: string | null }): React.JSX.Element {
+  return (
+    <span
+      title={model ? `Written by ${model} through the Anthropic API` : 'Written by Claude'}
+      className="rounded-sm border border-paper-500 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-paper-100"
+    >
+      Cloud
+    </span>
+  )
+}
+
 /** Small mono tag marking which build phase delivers a feature. */
 export function PhaseTag({ phase }: { phase: number }): React.JSX.Element {
   return (

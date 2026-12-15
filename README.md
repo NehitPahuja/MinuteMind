@@ -1,6 +1,6 @@
 # MinuteMind
 
-A desktop app that records meetings on your own PC, transcribes them, writes notes and minutes, and answers questions about past meetings with exact, cited details. Everything runs and is stored locally. An optional Claude API mode gives higher-quality answers.
+A desktop app that records meetings on your own PC, transcribes them, writes notes and minutes, and answers questions about past meetings with exact, cited details. Everything runs and is stored locally. Optionally, Settings → AI model switches minutes and answers to Claude (`claude-opus-5-5`) with your own Anthropic API key. The key is encrypted with your Windows account; only transcript text (for minutes) or the passages a question finds (for answers) are sent, never audio, and anything Claude writes is marked "Cloud".
 
 - Full design: [docs/PLAN.md](docs/PLAN.md)
 - Current status: [PROGRESS.md](PROGRESS.md)

@@ -46,7 +46,7 @@ export interface AskSource {
 
 /** One line of the /ask stream (newline-delimited JSON). */
 export type AskEvent =
-  | { type: 'sources'; sources: AskSource[] }
+  | { type: 'sources'; sources: AskSource[]; model?: { name: string; cloud: boolean } }
   | { type: 'status'; state: 'queued' | 'waiting' | 'loading' | 'answering' }
   | { type: 'token'; text: string }
   | {
@@ -79,6 +79,7 @@ export interface MinutesReport {
   error: string | null
   minutes: MinutesContent | null
   model: string | null
+  /** 'GPU' or 'CPU' on this PC, or 'Cloud' when Claude wrote them. */
   device: string | null
   created_at: string | null
 }
@@ -143,6 +144,15 @@ export interface Settings {
   live_transcript: boolean
   speaker_labels: boolean
   auto_minutes: boolean
+  llm_provider: 'local' | 'claude'
+}
+
+/** GET /system/llm: which AI writes minutes and answers. */
+export interface LlmReport {
+  provider: 'local' | 'claude'
+  name: string
+  cloud: boolean
+  claude: { model: string; key_set: boolean }
 }
 
 export interface Note {

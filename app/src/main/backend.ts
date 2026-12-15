@@ -22,6 +22,8 @@ export class BackendManager {
   private status: BackendStatus = { state: 'starting' }
   private listeners = new Set<Listener>()
   private stopping = false
+  /** Supplies the Anthropic key to send to each new backend before it counts as ready. */
+  anthropicKey: () => Promise<string | null> = async () => null
 
   getStatus(): BackendStatus {
     return this.status
@@ -98,6 +100,12 @@ export class BackendManager {
         'Backend did not report a port'
       )
       const version = await this.waitForHealth(STARTUP_TIMEOUT_MS)
+      try {
+        await this.sendAnthropicKey(await this.anthropicKey())
+      } catch (err) {
+        // Claude stays unavailable until the key is saved again; the rest works.
+        console.error(`[minutemind] could not pass the Anthropic key on: ${(err as Error).message}`)
+      }
       this.setStatus({ state: 'ready', port: this.port, version })
     } catch (err) {
       this.stop()
@@ -124,6 +132,22 @@ export class BackendManager {
       }
     }
     this.stop()
+  }
+
+  /**
+   * Give the running backend the Anthropic key (null removes it). It keeps
+   * the key in memory only. Does nothing while no backend is reachable: the
+   * next start sends it.
+   */
+  async sendAnthropicKey(key: string | null): Promise<void> {
+    if (!this.port || !this.token || !this.child) return
+    const res = await fetch(`http://127.0.0.1:${this.port}/secrets/anthropic`, {
+      method: key ? 'PUT' : 'DELETE',
+      headers: { [TOKEN_HEADER]: this.token, 'Content-Type': 'application/json' },
+      body: key ? JSON.stringify({ key }) : undefined,
+      signal: AbortSignal.timeout(5000)
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
   }
 
   stop(): void {

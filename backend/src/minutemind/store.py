@@ -46,6 +46,8 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "speaker_labels": True,
     # Write minutes with the local AI once the transcript is ready.
     "auto_minutes": True,
+    # Which AI writes minutes and answers: "local" (on this PC) or "claude".
+    "llm_provider": "local",
 }
 
 # Speaker detection status values (per meeting).

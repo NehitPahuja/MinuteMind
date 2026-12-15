@@ -259,16 +259,24 @@ class Asker:
         self._profile = profile
         self._hold_gpu = hold_gpu
         self._lock = threading.Lock()
+        self._on_gpu = False
 
     def busy(self) -> bool:
         return self._lock.locked()
+
+    def gpu_busy(self) -> bool:
+        """True while an answer is being written by the local model."""
+        return self.busy() and self._on_gpu
 
     def ask(self, question: str, meeting_id: int | None = None) -> Iterator[dict]:
         """Answer a question, yielding events as the answer is written:
         sources, status (waiting / loading / answering), token, then done
         (or error). Closing the iterator early stops the answer."""
+        # Read once, so a provider switch mid-answer can't mislabel it.
+        local = bool(getattr(self.llm, "local", True))
+        model = {"name": self.llm.name, "cloud": not local}
         sources = retrieve(self.db, self.indexer, question, meeting_id)
-        yield {"type": "sources", "sources": [s.to_dict() for s in sources]}
+        yield {"type": "sources", "sources": [s.to_dict() for s in sources], "model": model}
         if not sources:
             yield self._done(NOT_FOUND, [], True, [])
             return
@@ -276,9 +284,13 @@ class Asker:
         if not self._lock.acquire(blocking=False):
             yield {"type": "status", "state": "queued"}
             self._lock.acquire()
+        self._on_gpu = local
         try:
-            yield {"type": "status", "state": "waiting"}
-            with self._hold_gpu():
+            # Claude runs off this PC, so it needn't wait for the GPU.
+            hold = self._hold_gpu if local else nullcontext
+            if local:
+                yield {"type": "status", "state": "waiting"}
+            with hold():
                 yield {"type": "status", "state": "loading"}
                 try:
                     self.llm.ensure_model(lambda _p: None)
@@ -295,6 +307,7 @@ class Asker:
             yield {"type": "error", "message": str(exc) or exc.__class__.__name__}
             return
         finally:
+            self._on_gpu = False
             self._lock.release()
 
         answer, cited, not_found = check_answer("".join(pieces), len(sources))
@@ -314,7 +327,8 @@ class Asker:
                 started = True
                 yield piece
         except Exception as exc:
-            if started or profile.device == "cpu" or not is_gpu_failure(exc):
+            local = bool(getattr(self.llm, "local", True))
+            if started or not local or profile.device == "cpu" or not is_gpu_failure(exc):
                 raise
             log.warning("Answering on the GPU failed (%s); retrying on the CPU", exc)
             self.llm.release()

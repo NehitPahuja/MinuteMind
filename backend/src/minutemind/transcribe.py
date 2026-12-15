@@ -380,6 +380,8 @@ class TranscriptionQueue:
             self.db.set_minutes_status(meeting_id, store.MINUTES_NONE)
             return
         self.db.set_minutes_status(meeting_id, store.MINUTES_RUNNING)
+        # Read once, so a provider switch mid-job can't mislabel the result.
+        model_name, local = self.writer.model_name, self.writer.local
         try:
             self._update("minutes-download", 0.0)
             self.writer.ensure_model(lambda p: self._update("minutes-download", p))
@@ -405,8 +407,8 @@ class TranscriptionQueue:
         self.db.save_minutes(
             meeting_id,
             content,
-            model=self.writer.model_name,
-            device="GPU" if profile.device == "cuda" else "CPU",
+            model=model_name,
+            device="Cloud" if not local else "GPU" if profile.device == "cuda" else "CPU",
         )
 
     # -- speakers ------------------------------------------------------------

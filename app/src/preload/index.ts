@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { BackendConnection, BackendStatus } from '../shared/backend'
-import type { MinuteMindApi } from '../shared/api'
+import type { ClaudeKeyStatus, MinuteMindApi } from '../shared/api'
 
 const api: MinuteMindApi = {
   backend: {
@@ -18,6 +18,11 @@ const api: MinuteMindApi = {
   files: {
     saveText: (suggestedName: string, content: string): Promise<string | null> =>
       ipcRenderer.invoke('files:save-text', suggestedName, content)
+  },
+  claude: {
+    keyStatus: (): Promise<ClaudeKeyStatus> => ipcRenderer.invoke('claude:key-status'),
+    setKey: (key: string): Promise<ClaudeKeyStatus> => ipcRenderer.invoke('claude:set-key', key),
+    clearKey: (): Promise<ClaudeKeyStatus> => ipcRenderer.invoke('claude:clear-key')
   }
 }
 

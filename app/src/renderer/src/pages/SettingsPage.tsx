@@ -1,20 +1,14 @@
 import { useEffect, useState } from 'react'
-import type { HardwareReport, Settings } from '@shared/models'
-import { PageHeader, PhaseTag } from '../components/PageHeader'
+import type { ClaudeKeyStatus } from '@shared/api'
+import type { HardwareReport, LlmReport, Settings } from '@shared/models'
+import { CloudBadge, PageHeader } from '../components/PageHeader'
 import { useBackend } from '../lib/contexts'
-
-const LATER = [
-  {
-    title: 'AI model',
-    body: 'Built-in local model, or Claude with your own API key.',
-    phase: 7
-  }
-]
 
 export function SettingsPage(): React.JSX.Element {
   const { client } = useBackend()
   const [settings, setSettings] = useState<Settings | null>(null)
   const [hardware, setHardware] = useState<HardwareReport | null>(null)
+  const [llm, setLlm] = useState<LlmReport | null>(null)
   const [error, setError] = useState<string | null>(null)
   // Bumped after a change so the hardware readout shows the new profile.
   const [version, setVersion] = useState(0)
@@ -24,12 +18,14 @@ export function SettingsPage(): React.JSX.Element {
     let active = true
     Promise.all([
       client.get<Settings>('/settings'),
-      client.get<HardwareReport>('/system/hardware')
+      client.get<HardwareReport>('/system/hardware'),
+      client.get<LlmReport>('/system/llm')
     ]).then(
-      ([s, h]) => {
+      ([s, h, l]) => {
         if (!active) return
         setSettings(s)
         setHardware(h)
+        setLlm(l)
       },
       (err: Error) => {
         if (active) setError(err.message)
@@ -174,24 +170,201 @@ export function SettingsPage(): React.JSX.Element {
               Write minutes automatically once the transcript is ready
             </label>
             <p className="text-xs leading-relaxed text-paper-500">
-              Language model: {hardware?.llm.name ?? 'qwen2.5-3b-instruct'}, running on this PC
-              {hardware
-                ? hardware.llm.downloaded
-                  ? ', downloaded.'
-                  : ', downloads once (about 2 GB) the first time minutes are written.'
-                : '.'}{' '}
-              It takes turns with the speech model, so only one uses the GPU at a time.
+              {settings?.llm_provider === 'claude' ? (
+                <>Minutes are written by Claude (see AI model below).</>
+              ) : (
+                <>
+                  Language model: {hardware?.llm.name ?? 'qwen2.5-3b-instruct'}, running on this PC
+                  {hardware
+                    ? hardware.llm.downloaded
+                      ? ', downloaded.'
+                      : ', downloads once (about 2 GB) the first time minutes are written.'
+                    : '.'}{' '}
+                  It takes turns with the speech model, so only one uses the GPU at a time.
+                </>
+              )}
             </p>
           </div>
         </Row>
 
-        {LATER.map((s) => (
-          <Row key={s.title} title={s.title} aside={<PhaseTag phase={s.phase} />}>
-            <p className="text-sm text-paper-500">{s.body}</p>
-          </Row>
-        ))}
+        <Row
+          title="AI model"
+          aside={
+            settings?.llm_provider === 'claude' ? <CloudBadge model={llm?.claude.model} /> : null
+          }
+        >
+          <AiModelSettings
+            settings={settings}
+            llm={llm}
+            localName={hardware?.llm.name ?? 'qwen2.5-3b-instruct'}
+            onProvider={(llm_provider) => change({ llm_provider })}
+            onKeyChanged={() => setVersion((v) => v + 1)}
+          />
+        </Row>
       </dl>
     </>
+  )
+}
+
+function AiModelSettings({
+  settings,
+  llm,
+  localName,
+  onProvider,
+  onKeyChanged
+}: {
+  settings: Settings | null
+  llm: LlmReport | null
+  localName: string
+  onProvider: (provider: Settings['llm_provider']) => void
+  onKeyChanged: () => void
+}): React.JSX.Element {
+  const [key, setKey] = useState<ClaudeKeyStatus | null>(null)
+  const [draft, setDraft] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [keyError, setKeyError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    window.api.claude.keyStatus().then(
+      (s) => {
+        if (active) setKey(s)
+      },
+      () => undefined
+    )
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const run = (action: () => Promise<ClaudeKeyStatus>, after?: () => void): void => {
+    setSaving(true)
+    setKeyError(null)
+    action().then(
+      (s) => {
+        setKey(s)
+        setDraft('')
+        setSaving(false)
+        after?.()
+        onKeyChanged()
+      },
+      (err: Error) => {
+        // IPC errors arrive as "Error invoking remote method '...': Error: <message>".
+        setKeyError(err.message.replace(/^.*Error: /, ''))
+        setSaving(false)
+      }
+    )
+  }
+
+  const provider = settings?.llm_provider ?? 'local'
+  const hasKey = key?.saved ?? false
+
+  return (
+    <div className="space-y-4">
+      <fieldset className="space-y-2" disabled={!settings}>
+        <legend className="sr-only">Which AI writes minutes and answers</legend>
+        <label className="flex cursor-pointer items-start gap-3 text-sm text-paper-100">
+          <input
+            type="radio"
+            name="llm-provider"
+            checked={provider === 'local'}
+            onChange={() => onProvider('local')}
+            className="mt-0.5 h-4 w-4 accent-paper-100"
+          />
+          <span>
+            On this PC ({localName})
+            <span className="block text-xs text-paper-500">
+              Private and offline. Nothing leaves the computer.
+            </span>
+          </span>
+        </label>
+        <label
+          className={`flex items-start gap-3 text-sm ${hasKey ? 'cursor-pointer text-paper-100' : 'text-paper-500'}`}
+        >
+          <input
+            type="radio"
+            name="llm-provider"
+            checked={provider === 'claude'}
+            disabled={!hasKey}
+            onChange={() => onProvider('claude')}
+            className="mt-0.5 h-4 w-4 accent-paper-100"
+          />
+          <span>
+            Claude ({llm?.claude.model ?? 'claude-opus-5-5'})
+            <span className="block text-xs text-paper-500">
+              {hasKey
+                ? 'Higher quality. Uses your Anthropic account and needs the internet.'
+                : 'Add your Anthropic API key below to use Claude.'}
+            </span>
+          </span>
+        </label>
+      </fieldset>
+
+      <div className="space-y-2">
+        <p className="eyebrow">Anthropic API key</p>
+        {hasKey ? (
+          <div className="flex items-center gap-3 text-sm text-paper-100">
+            <span className="font-mono">Saved · ends in {key?.hint}</span>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() =>
+                run(
+                  () => window.api.claude.clearKey(),
+                  () => provider === 'claude' && onProvider('local')
+                )
+              }
+              className="rounded-md border border-line-strong px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-paper-300 hover:text-paper-50 disabled:opacity-40"
+            >
+              Remove
+            </button>
+          </div>
+        ) : (
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (draft.trim()) run(() => window.api.claude.setKey(draft))
+            }}
+          >
+            <input
+              type="password"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              disabled={saving || key?.canSave === false}
+              placeholder="sk-ant-…"
+              autoComplete="off"
+              spellCheck={false}
+              aria-label="Anthropic API key"
+              className="w-80 rounded-md border border-line-strong bg-ink-850 px-2.5 py-2 font-mono text-sm text-paper-100 placeholder:text-paper-700 focus:border-paper-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={saving || !draft.trim()}
+              className="rounded-md bg-paper-100 px-3 py-2 text-sm font-medium text-ink-950 hover:bg-paper-50 disabled:opacity-30"
+            >
+              Save
+            </button>
+          </form>
+        )}
+        {keyError && (
+          <p className="text-sm text-signal" role="alert">
+            {keyError}
+          </p>
+        )}
+        {key?.canSave === false && (
+          <p className="text-sm text-signal">
+            Windows can&apos;t encrypt the key for this account, so it can&apos;t be saved.
+          </p>
+        )}
+        <p className="text-xs leading-relaxed text-paper-500">
+          Create a key at console.anthropic.com. It is encrypted with your Windows account and stays
+          on this PC. With Claude selected, the transcript text is sent to Anthropic to write
+          minutes, and the passages a question finds are sent to answer it. Audio never leaves the
+          PC. Anything Claude writes is marked Cloud.
+        </p>
+      </div>
+    </div>
   )
 }
 
