@@ -27,7 +27,7 @@ from typing import Callable, Iterator
 
 import numpy as np
 
-from minutemind import hardware, index, minutes, store
+from minutemind import errors, hardware, index, minutes, store
 from minutemind.llm.base import LanguageModel
 
 log = logging.getLogger(__name__)
@@ -304,7 +304,7 @@ class Asker:
                     self.llm.release()
         except Exception as exc:  # noqa: BLE001 - shown to the user
             log.exception("Answering failed")
-            yield {"type": "error", "message": str(exc) or exc.__class__.__name__}
+            yield {"type": "error", "message": errors.friendly(exc)}
             return
         finally:
             self._on_gpu = False

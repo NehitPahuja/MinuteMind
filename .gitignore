@@ -8,6 +8,8 @@ app/build-python/
 
 # Python
 backend/.venv/
+# CPU-only llama.cpp, fetched by backend/scripts/fetch_llama_cpu.py
+backend/.llama-cpu/
 __pycache__/
 *.py[cod]
 .pytest_cache/

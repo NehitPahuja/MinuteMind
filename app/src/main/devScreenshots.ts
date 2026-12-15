@@ -50,6 +50,24 @@ export async function captureScreenshotsIfRequested(
     console.log(`[minutemind] screenshot ${file}`)
   }
 
+  // First-run setup (a fresh data folder): shoot each step, then skip it.
+  const inSetup = await run(win, `!!document.querySelector('[aria-label="Setup steps"]')`)
+  if (inSetup) {
+    for (let i = 1; i <= 4; i++) {
+      await sleep(i === 2 ? 1200 : 300) // the models step fetches its list
+      await shoot(`setup-${i}.png`)
+      await run(
+        win,
+        `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Next')?.click()`
+      )
+    }
+    await run(
+      win,
+      `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Skip setup')?.click()`
+    )
+    await sleep(800)
+  }
+
   for (const page of PAGES) {
     await clickSidebar(win, page.button)
     await shoot(page.file)

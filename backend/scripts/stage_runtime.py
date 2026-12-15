@@ -89,6 +89,14 @@ def main() -> int:
     # minutemind itself, as a normal package instead of the venv's editable link.
     size += copy_tree(BACKEND / "src" / "minutemind", site_out / "minutemind", lambda rel: False)
 
+    # The CPU-only llama.cpp, used on PCs without an NVIDIA driver (gpu_env
+    # looks for it next to python.exe). Kept out of site-packages so it never
+    # shadows the CUDA build unless chosen.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from fetch_llama_cpu import fetch
+
+    size += copy_tree(fetch(), OUT / "llama-cpu", lambda rel: False)
+
     print(f"Staged Python runtime at {OUT} ({size / 1e9:.2f} GB)")
     return 0
 

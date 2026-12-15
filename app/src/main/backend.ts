@@ -81,15 +81,16 @@ export class BackendManager {
         if (line) resolvePort(Number(line.slice(PORT_PREFIX.length)))
       })
       child.once('error', reject)
-      child.once('exit', (code) =>
-        reject(new Error(`Backend exited with code ${code}. ${stderrTail.trim()}`))
-      )
+      child.once('exit', (code) => reject(new Error(startupFailure(code, stderrTail))))
     })
 
     child.once('exit', (code) => {
       if (this.child === child) this.child = null
       if (!this.stopping && this.status.state === 'ready') {
-        this.setStatus({ state: 'error', message: `Backend stopped unexpectedly (code ${code}).` })
+        this.setStatus({
+          state: 'error',
+          message: `MinuteMind's background service stopped unexpectedly (code ${code}). Restart it below; recordings already saved are safe.`
+        })
       }
     })
 
@@ -220,6 +221,23 @@ function resolveBackendCommand(): { file: string; args: string[]; cwd: string } 
     return { file: venvPython, args: [], cwd: backendDir }
   }
   return { file: 'uv', args: ['run', '--project', backendDir, 'python'], cwd: backendDir }
+}
+
+/** A short message for a backend that exits during startup: the last line
+ * of its error output (the exception) rather than the whole traceback, which
+ * is still in the log. Exported for tests. */
+export function startupFailure(code: number | null, stderrTail: string): string {
+  const lines = stderrTail
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+  let last = lines[lines.length - 1] ?? ''
+  if (last.length > 200) last = `${last.slice(0, 199)}…`
+  return (
+    `MinuteMind's background service couldn't start (code ${code}).` +
+    (last ? ` ${last}` : '') +
+    ' Try Restart; if it keeps failing, reinstalling MinuteMind usually fixes it.'
+  )
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {

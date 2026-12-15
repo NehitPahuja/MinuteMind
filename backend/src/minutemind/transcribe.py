@@ -23,7 +23,7 @@ from typing import Callable, Protocol
 
 import numpy as np
 
-from minutemind import audio_files, diarize, hardware, minutes, models, paths, store
+from minutemind import audio_files, diarize, errors, hardware, minutes, models, paths, store
 
 log = logging.getLogger(__name__)
 
@@ -265,12 +265,12 @@ class TranscriptionQueue:
             except Exception as exc:  # noqa: BLE001 - report it on the meeting
                 log.exception("Job %s for meeting %s failed", kind, meeting_id)
                 if kind == "speakers":
-                    self.db.set_speakers_status(meeting_id, store.SPEAKERS_FAILED, str(exc))
+                    self.db.set_speakers_status(meeting_id, store.SPEAKERS_FAILED, errors.friendly(exc))
                 elif kind == "minutes":
-                    self.db.set_minutes_status(meeting_id, store.MINUTES_FAILED, str(exc))
+                    self.db.set_minutes_status(meeting_id, store.MINUTES_FAILED, errors.friendly(exc))
                 else:
                     self.db.set_transcript_status(
-                        meeting_id, store.TRANSCRIPT_FAILED, error=str(exc)
+                        meeting_id, store.TRANSCRIPT_FAILED, error=errors.friendly(exc)
                     )
             finally:
                 with self._lock:
@@ -402,7 +402,7 @@ class TranscriptionQueue:
                 content = self.writer.write(context, profile, progress)
         except Exception as exc:  # noqa: BLE001
             log.exception("Writing minutes failed for meeting %s", meeting_id)
-            self.db.set_minutes_status(meeting_id, store.MINUTES_FAILED, str(exc))
+            self.db.set_minutes_status(meeting_id, store.MINUTES_FAILED, errors.friendly(exc))
             return
         self.db.save_minutes(
             meeting_id,
@@ -434,7 +434,7 @@ class TranscriptionQueue:
             labeled = diarize.assign_speakers(segments, turns)
         except Exception as exc:  # noqa: BLE001
             log.exception("Speaker detection failed for meeting %s", meeting_id)
-            self.db.set_speakers_status(meeting_id, store.SPEAKERS_FAILED, str(exc))
+            self.db.set_speakers_status(meeting_id, store.SPEAKERS_FAILED, errors.friendly(exc))
             return segments
         labels = sorted(
             {s.speaker for s in labeled if s.speaker},

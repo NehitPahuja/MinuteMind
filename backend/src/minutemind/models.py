@@ -331,7 +331,20 @@ class ModelManager:
             from minutemind import gpu_env
 
             gpu_env.prepare()
-            from llama_cpp import Llama
+            if gpu_env.llama_backend() == "cpu":
+                gpu_layers = 0  # the CPU-only build (no NVIDIA driver on this PC)
+            try:
+                from llama_cpp import Llama
+            except (OSError, RuntimeError) as exc:  # llama_cpp wraps DLL failures in RuntimeError
+                raise RuntimeError(
+                    "The local AI couldn't start on this PC"
+                    + (
+                        " because no NVIDIA driver was found."
+                        if gpu_env.llama_backend() == "missing"
+                        else f" ({exc})."
+                    )
+                    + " You can use Claude instead in Settings → AI model."
+                ) from exc
 
             started = time.monotonic()
             self._model = Llama(

@@ -86,6 +86,18 @@ export function SettingsPage(): React.JSX.Element {
               </dd>
               <dt className="text-paper-500">Running on</dt>
               <dd className="text-paper-100">{hardware.profile.label}</dd>
+              {hardware.llm.build !== 'cuda' && (
+                <>
+                  <dt className="text-paper-500">Local AI</dt>
+                  <dd
+                    className={hardware.llm.build === 'missing' ? 'text-signal' : 'text-paper-100'}
+                  >
+                    {hardware.llm.build === 'cpu'
+                      ? 'Processor only (no NVIDIA driver found). Minutes take longer.'
+                      : "Can't run here: no NVIDIA driver and no processor build. Use Claude instead."}
+                  </dd>
+                </>
+              )}
             </dl>
           ) : (
             <p className="text-sm text-paper-500">Checking hardware…</p>
@@ -206,7 +218,7 @@ export function SettingsPage(): React.JSX.Element {
   )
 }
 
-function AiModelSettings({
+export function AiModelSettings({
   settings,
   llm,
   localName,

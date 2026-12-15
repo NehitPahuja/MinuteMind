@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { AudioDevice, AudioDevices, Meeting } from '@shared/models'
+import type { AudioDevice, AudioDevices, Meeting, Settings } from '@shared/models'
 import { LevelMeter } from '../components/LevelMeter'
 import { LiveTranscriptPanel } from '../components/LiveTranscriptPanel'
 import { NotesPanel } from '../components/NotesPanel'
@@ -54,6 +54,26 @@ export function RecordPage({
     loadDevices()
   }, [loadDevices])
 
+  // The consent notice shows until it's turned off ("Don't show again").
+  const [consentNotice, setConsentNotice] = useState(false)
+  useEffect(() => {
+    if (!client) return
+    let active = true
+    client.get<Settings>('/settings').then(
+      (s) => {
+        if (active) setConsentNotice(s.consent_notice)
+      },
+      () => undefined
+    )
+    return () => {
+      active = false
+    }
+  }, [client])
+  const hideConsentNotice = (): void => {
+    setConsentNotice(false)
+    client?.patch<Settings>('/settings', { consent_notice: false }).catch(() => undefined)
+  }
+
   const run = async (action: () => Promise<unknown>): Promise<void> => {
     setBusy(true)
     setError(null)
@@ -98,6 +118,31 @@ export function RecordPage({
             : "Records your microphone and your PC's sound as separate tracks, so you and the other side of the call are always told apart."
         }
       />
+
+      {!active && consentNotice && (
+        <div
+          role="note"
+          aria-label="Recording consent"
+          className="mb-6 flex items-start justify-between gap-6 rounded-lg border border-line-strong bg-ink-900 px-5 py-4"
+        >
+          <div className="text-sm leading-relaxed">
+            <p className="font-medium text-paper-50">
+              Tell everyone in the meeting that you&apos;re recording.
+            </p>
+            <p className="mt-1 text-paper-300">
+              In many places recording a call without the other people&apos;s consent is against the
+              law. Say so at the start, or ask before you press record.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={hideConsentNotice}
+            className="shrink-0 rounded-md border border-line-strong px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-paper-300 hover:border-paper-500 hover:text-paper-50"
+          >
+            Don&apos;t show again
+          </button>
+        </div>
+      )}
 
       <section className="grid gap-6 lg:grid-cols-[1fr_300px]">
         <div
@@ -217,8 +262,7 @@ export function RecordPage({
             <p className="px-1 text-xs leading-relaxed text-paper-500">
               PC sound captures what the other people on a Zoom, Meet or Teams call say. With All
               outputs it records every speaker and headphone at once, so nothing is missed if an app
-              plays through a different device. Let everyone know you&apos;re recording. In many
-              places it&apos;s required by law.
+              plays through a different device. Let everyone know you&apos;re recording.
             </p>
           )}
         </aside>

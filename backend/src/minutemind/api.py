@@ -35,6 +35,8 @@ from minutemind import (
     __version__,
     audio_files,
     diarize,
+    downloads,
+    gpu_env,
     hardware,
     index,
     minutes,
@@ -79,6 +81,12 @@ class SettingsUpdate(BaseModel):
     speaker_labels: bool | None = None
     auto_minutes: bool | None = None
     llm_provider: Literal["local", "claude"] | None = None
+    consent_notice: bool | None = None
+    setup_done: bool | None = None
+
+
+class DownloadModels(BaseModel):
+    keys: list[Literal["speech", "ai", "search"]] = Field(min_length=1)
 
 
 class ApiKey(BaseModel):
@@ -141,6 +149,7 @@ def create_app(
     language_model: LanguageModel | None = None,
     embedder: index.Embedder | Literal["default"] | None = DEFAULT_EMBEDDER,
     cloud_model: LanguageModel | None = None,
+    downloader: downloads.Downloader | None = None,
 ) -> FastAPI:
     """`language_model` is the local model and `cloud_model` the Claude one
     (both made here when omitted); the `llm_provider` setting picks between them."""
@@ -186,6 +195,7 @@ def create_app(
             lambda: str(app.state.db.get_settings()["llm_provider"]),
         )
         app.state.llm = llm
+        app.state.downloads = downloader or downloads.Downloader()
         app.state.transcriber = TranscriptionQueue(
             app.state.db,
             engine or WhisperEngine(manager),
@@ -517,8 +527,20 @@ def create_app(
                 "name": app.state.llm.local_model.name,
                 "local": app.state.llm.local_model.local,
                 "downloaded": _llm_downloaded(app.state.llm.local_model),
+                # "cuda", "cpu" (no NVIDIA driver: the CPU-only build) or "missing".
+                "build": gpu_env.llama_backend(),
             },
         }
+
+    @app.get("/models")
+    def model_downloads() -> dict:
+        """Each downloadable model: done, queued, downloading (with progress) or failed."""
+        return app.state.downloads.status()
+
+    @app.post("/models/download", status_code=status.HTTP_202_ACCEPTED)
+    def download_models(body: DownloadModels) -> dict:
+        app.state.downloads.start(list(dict.fromkeys(body.keys)))
+        return app.state.downloads.status()
 
     @app.get("/system/llm")
     def system_llm() -> dict:

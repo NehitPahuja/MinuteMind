@@ -237,6 +237,8 @@ def test_auto_transcribe_can_be_turned_off(client: TestClient) -> None:
         "speaker_labels": True,
         "auto_minutes": True,
         "llm_provider": "local",
+        "consent_notice": True,
+        "setup_done": False,
     }
     meeting_id = _record(client)
     assert client.app.state.transcriber.wait_idle()
@@ -266,6 +268,8 @@ def test_settings_validation(client: TestClient) -> None:
         "speaker_labels": True,
         "auto_minutes": True,
         "llm_provider": "local",
+        "consent_notice": True,
+        "setup_done": False,
     }
     assert client.patch("/settings", json={"processing": "gpu"}, headers=AUTH).json()[
         "processing"
@@ -509,4 +513,6 @@ def test_minutes_failure_keeps_the_transcript(client: TestClient, llm: FakeLangu
 
 def test_hardware_endpoint_reports_the_language_model(client: TestClient) -> None:
     data = client.get("/system/hardware", headers=AUTH).json()
+    assert data["llm"]["build"] in ("cuda", "cpu", "missing")
+    del data["llm"]["build"]
     assert data["llm"] == {"name": "fake-llm", "local": True, "downloaded": True}

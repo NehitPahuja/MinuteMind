@@ -32,6 +32,63 @@ def nvidia_bin_dirs() -> list[Path]:
 CUDA_CACHE_BYTES = 4 * 1024**3
 
 
+def nvidia_driver_present() -> bool:
+    """True when the NVIDIA driver's CUDA library (nvcuda.dll) can be loaded."""
+    if os.name != "nt":
+        return True
+    import ctypes
+
+    try:
+        ctypes.WinDLL("nvcuda.dll")
+    except OSError:
+        return False
+    return True
+
+
+# The CPU-only llama.cpp package (see scripts/fetch_llama_cpu.py): next to the
+# installed runtime's python.exe, or in backend/.llama-cpu during development.
+LLAMA_CPU_DIR = "llama-cpu"
+
+
+def llama_cpu_dir() -> Path | None:
+    override = os.environ.get("MINUTEMIND_LLAMA_CPU_DIR")
+    candidates = [Path(override)] if override else []
+    candidates += [
+        Path(sys.prefix) / LLAMA_CPU_DIR,
+        Path(__file__).resolve().parents[2] / ".llama-cpu",
+    ]
+    return next((c for c in candidates if (c / "llama_cpp" / "__init__.py").is_file()), None)
+
+
+# Which llama.cpp build `import llama_cpp` will give: "cuda", "cpu", or
+# "missing" (no NVIDIA driver and no CPU build). Set by prepare().
+_llama_backend = "cuda"
+
+
+def llama_backend() -> str:
+    prepare()
+    return _llama_backend
+
+
+def _choose_llama_build() -> None:
+    """Without the NVIDIA driver the CUDA build of llama.cpp can't load, so
+    put the CPU build first on sys.path. Must run before llama_cpp is imported.
+    MINUTEMIND_LLAMA_CPU=1 forces the CPU build (for testing)."""
+    global _llama_backend
+    forced = os.environ.get("MINUTEMIND_LLAMA_CPU") == "1"
+    if not forced and nvidia_driver_present():
+        _llama_backend = "cuda"
+        return
+    cpu = llama_cpu_dir()
+    if cpu is None:
+        _llama_backend = "missing"
+        return
+    if "llama_cpp" in sys.modules:
+        return  # too late to switch builds in this process
+    sys.path.insert(0, str(cpu))
+    _llama_backend = "cpu"
+
+
 def prepare() -> None:
     global _done
     if _done:
@@ -41,6 +98,7 @@ def prepare() -> None:
     if os.name != "nt":
         _done = True
         return
+    _choose_llama_build()
     for directory in nvidia_bin_dirs():
         os.add_dll_directory(str(directory))
         # Some loaders still consult PATH rather than the added directories.

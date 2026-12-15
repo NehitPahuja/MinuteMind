@@ -135,7 +135,26 @@ export interface HardwareReport {
   }
   profile: { name: 'gpu' | 'small_gpu' | 'cpu'; device: string; label: string }
   model: { name: string; downloaded: boolean }
-  llm: { name: string; local: boolean; downloaded: boolean }
+  llm: {
+    name: string
+    local: boolean
+    downloaded: boolean
+    /** Which llama.cpp build runs here: no NVIDIA driver means 'cpu' (or 'missing'). */
+    build: 'cuda' | 'cpu' | 'missing'
+  }
+}
+
+/** GET /models: the models the first-run setup can download ahead of time. */
+export interface ModelDownloads {
+  items: {
+    key: 'speech' | 'ai' | 'search'
+    label: string
+    size: string
+    state: 'idle' | 'queued' | 'downloading' | 'done' | 'failed'
+    progress: number
+    error: string | null
+  }[]
+  busy: boolean
 }
 
 export interface Settings {
@@ -145,6 +164,8 @@ export interface Settings {
   speaker_labels: boolean
   auto_minutes: boolean
   llm_provider: 'local' | 'claude'
+  consent_notice: boolean
+  setup_done: boolean
 }
 
 /** GET /system/llm: which AI writes minutes and answers. */

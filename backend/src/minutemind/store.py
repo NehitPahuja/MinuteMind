@@ -48,6 +48,10 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "auto_minutes": True,
     # Which AI writes minutes and answers: "local" (on this PC) or "claude".
     "llm_provider": "local",
+    # Show the "tell people you're recording" notice on the Record page.
+    "consent_notice": True,
+    # The first-run setup has been finished (or skipped).
+    "setup_done": False,
 }
 
 # Speaker detection status values (per meeting).
